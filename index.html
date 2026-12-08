@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval' 'unsafe-eval'; style-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self'; worker-src 'self' blob:; base-uri 'none'; form-action 'none'; object-src 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="color-scheme" content="light dark">
+<title>Roadwatch – driver drowsiness monitor</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body data-level="idle">
+<main>
+  <header>
+    <div><h1>Roadwatch</h1><p class="lock">Runs on this device only. Nothing is uploaded or saved.</p></div>
+    <button id="drive" type="button" class="ghost" disabled>Drive mode</button>
+  </header>
+  <p class="note" id="nvTag" hidden>Night vision on: the camera image is brightened for detection.</p>
+
+  <section class="stage" aria-live="polite">
+    <div class="view" id="viewbox">
+      <canvas id="view" width="640" height="480" aria-label="Face landmark view"></canvas>
+      <div class="guide" aria-hidden="true"></div>
+    </div>
+    <video id="cam" playsinline muted></video>
+    <ul class="chips" aria-label="Setup checks">
+      <li id="qLight">Light –</li><li id="qFace">Face –</li><li id="qFps">Speed –</li>
+    </ul>
+    <p id="status">Ready</p>
+    <p id="hint">Mount the phone at eye level, facing you, then press Start.</p>
+    <div class="meter" role="meter" aria-label="Drowsiness score" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="meterbox"><span class="needle" id="needle"></span></div>
+    <p class="scale"><span>Awake</span><span>Tired</span><span>Drowsy</span></p>
+  </section>
+
+  <div class="actions">
+    <button id="go" class="primary" type="button">Start monitoring</button>
+    <button id="recal" type="button" disabled>Recalibrate</button>
+  </div>
+
+  <section class="metrics" aria-label="Live signals">
+    <dl><dt>Eye openness</dt><dd id="mEar">–</dd></dl>
+    <dl><dt>Mouth opening</dt><dd id="mMar">–</dd></dl>
+    <dl><dt>Head tilt / turn</dt><dd id="mHead">–</dd></dl>
+    <dl><dt>Eyes closed, last minute</dt><dd id="mPc">–</dd></dl>
+    <dl><dt>Blinks, last minute</dt><dd id="mBlink">–</dd></dl>
+    <dl><dt>Yawns, last 5 min</dt><dd id="mYawn">0</dd></dl>
+    <dl><dt>Longest closure</dt><dd id="mLong">0.0 s</dd></dl>
+    <dl><dt>Alarms</dt><dd id="mAlarm">0</dd></dl>
+  </section>
+
+  <section class="card">
+    <h2>Last 20 seconds</h2>
+    <canvas id="trace" width="600" height="130" aria-label="Eye openness and mouth opening over time"></canvas>
+    <p class="cap"><span class="k1">Eyes</span> <span class="k2">Mouth</span> <span class="k3">Closed-eye limit</span></p>
+  </section>
+
+  <section class="card">
+    <h2>Events</h2>
+    <ol id="events"><li class="empty">Nothing yet. Events appear here and are cleared when you close the tab.</li></ol>
+  </section>
+
+  <section class="options">
+    <label class="sel">Sensitivity <select id="sens"><option value="low">Low (fewer false alarms)</option><option value="normal" selected>Normal</option><option value="high">High (catches partly closed eyes)</option></select></label>
+    <label class="sel">Night vision <select id="nv"><option value="auto" selected>Auto (only when dark)</option><option value="on">Always on</option><option value="off">Off</option></select></label>
+    <label><input type="checkbox" id="img"> Show camera image (off: landmarks only)</label>
+    <label><input type="checkbox" id="snd" checked> Alarm sound and vibration</label>
+    <label><input type="checkbox" id="sun"> Wearing sunglasses (use yawn and head signals only)</label>
+    <button id="clear" type="button" class="link">Clear session data</button>
+  </section>
+
+  <details class="privacy">
+    <summary>How your privacy is protected</summary>
+    <ul>
+      <li>Video is analysed in this tab and never recorded, stored or sent anywhere.</li>
+      <li>The face-landmark model is bundled with the app. Nothing is downloaded from other sites while it runs.</li>
+      <li>The page blocks all outside connections, inline scripts and embedding in other sites.</li>
+      <li>No cookies, accounts, analytics or local storage. Counters live in memory and vanish when you close the tab.</li>
+      <li>Stopping releases the camera immediately.</li>
+    </ul>
+  </details>
+</main>
+<script src="vendor/face_mesh.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
