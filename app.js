@@ -9,9 +9,9 @@ const LID_L = [362,382,381,380,374,373,390,249,263,466,388,387,386,385,384,398],
 const LIP = [78,191,80,81,82,13,312,311,310,415,308,324,318,402,317,14,87,178,88,95];
 const OVAL = [10,338,297,332,284,251,389,356,454,323,361,288,397,365,379,378,400,377,152,148,176,149,150,136,172,58,132,93,234,127,162,21,54,103,67,109];
 const SENS = { low: { ratio: 0.68 }, normal: { ratio: 0.72 }, high: { ratio: 0.78 } };   // fraction of the driver's own open-eye EAR
-const CFG = { closeAlarmS: 2.0, blinkMaxS: 0.5, earMin: 0.15, earMax: 0.27, earDefault: 0.20, marYawn: 0.5, jawGain: 1.06, yawnS: 1.2, pitchDev: 15, yawAway: 35, rollDeg: 25, headS: 1.5, awayS: 3,
+const CFG = { closeAlarmS: 2.0, blinkMaxS: 0.5, earMin: 0.15, earMax: 0.27, earDefault: 0.20, openOn: 0.11, openOff: 0.085, jawGain: 1.03, yawnS: 1.0, yawnGapS: 0.35, pitchDev: 15, yawAway: 35, rollDeg: 25, headS: 1.5, awayS: 3,
   perclosWinS: 60, yawnWinS: 300, noFaceCautionS: 3, noFaceAlarmS: 6, calibS: 4, alertScore: 70, cautionScore: 35 };
-const S = { running:false, looping:false, busy:false, calib:null, base:{}, cal0:0, lastT:0, e:null, mar:0, isClosed:false, closedAt:null, yawnAt:null, yawnLatched:false,
+const S = { running:false, looping:false, busy:false, calib:null, base:{}, cal0:0, lastT:0, e:null, mar:0, mo:0, yawnLast:0, isClosed:false, closedAt:null, yawnAt:null, yawnLatched:false,
   headAt:null, awayAt:null, noFaceAt:null, pc:[], yawns:[], blinks:[], slow:[], tr:[], events:[], alerts:0, longest:0, level:'idle', disp:0, lastBeep:0, lastUI:0, lastTr:0,
   stream:null, fm:null, ac:null, lock:null, night:false, dark:false, luma:128, lumaT:0, proc:null, small:null, expSet:false, fc:0, fpsT:0, fps:0,
   cvBg:'#dde7ec', col:{ ok:'#0f8f72', warn:'#b86e00', bad:'#d62839', dim:'#4d6572' }, q:null };
@@ -39,10 +39,11 @@ function measure(lm, w, h) {
   return {
     ear: (earOf(EYE_L) + earOf(EYE_R)) / 2,
     mar: d(13, 14) / d(78, 308),
-    jaw: d(168, 152) / d(33, 263),
+    mo: d(13, 14) / d(10, 152),            // lip gap / face height: no eye landmarks involved
+    jaw: d(2, 152) / d(234, 454),          // nose base to chin / cheek width: still valid with sunglasses
     yaw: deg(Math.atan2(B.z - A.z, B.x - A.x)),
     pitch: deg(Math.atan2(C.z - T.z, C.y - T.y)),
-    roll: deg(Math.atan2(E2.y - E1.y, E2.x - E1.x)),
+    roll: deg(Math.atan2(B.y - A.y, B.x - A.x)),   // from the cheeks, not the eyes
     size: Math.hypot(A.x - B.x, A.y - B.y) / w, cx: N.x / w, cy: N.y / h
   };
 }
@@ -50,7 +51,7 @@ function measure(lm, w, h) {
 function update(m, now) {
   const dt = Math.min(0.5, (now - (S.lastT || now)) / 1000); S.lastT = now;
   S.e = S.e == null ? m.ear : S.e + 0.55 * (m.ear - S.e);          // light smoothing against landmark jitter
-  S.mar = S.mar + 0.5 * (m.mar - S.mar);
+  S.mar = S.mar + 0.5 * (m.mar - S.mar); S.mo = S.mo + 0.5 * (m.mo - S.mo);
   if (S.calib) {
     if (Math.abs(m.yaw) < 20) S.calib.s.push(m);
     const el = (now - S.calib.t0) / 1000;
@@ -58,7 +59,7 @@ function update(m, now) {
     if (el >= CFG.calibS && S.calib.s.length >= 25) {
       const s = S.calib.s;
       S.base = { ear: pct(s.map(x => x.ear), 0.8), jaw: med(s.map(x => x.jaw)), pitch: med(s.map(x => x.pitch)), yaw: med(s.map(x => x.yaw)) };
-      if (S.base.ear < 0.2) { S.base = {}; S.calib = { t0: now, s: [] }; log('Calibration retry: open your eyes fully'); return { level: 'calib', score: 0, m }; }
+      if (!$('sun').checked && S.base.ear < 0.2) { S.base = {}; S.calib = { t0: now, s: [] }; log('Calibration retry: open your eyes fully'); return { level: 'calib', score: 0, m }; }
       S.cal0 = S.base.ear; S.calib = null; S.e = null; log('Calibrated (open-eye EAR ' + S.cal0.toFixed(2) + ')');
     }
     return { level: 'calib', score: 0, m };
@@ -89,11 +90,11 @@ function update(m, now) {
   if (usable && !S.isClosed && S.level === 'ok' && S.e > S.base.ear * 0.92)   // baseline follows slow lighting/pose drift
     S.base.ear = clamp(S.base.ear + 0.002 * (S.e - S.base.ear), S.cal0 * 0.85, S.cal0 * 1.15);
 
-  const wide = !away && m.mar > CFG.marYawn && m.jaw > (S.base.jaw || 0) * CFG.jawGain;
-  if (wide) {
-    S.yawnAt = S.yawnAt ?? now;
+  const cand = !away && S.mo > (S.yawnAt != null ? CFG.openOff : CFG.openOn) && m.jaw > (S.base.jaw || 0) * CFG.jawGain;
+  if (cand) {
+    S.yawnLast = now; S.yawnAt = S.yawnAt ?? now;
     if (!S.yawnLatched && (now - S.yawnAt) / 1000 >= CFG.yawnS) { S.yawnLatched = true; S.yawns.push(now); log('Yawn'); }
-  } else { S.yawnAt = null; S.yawnLatched = false; }
+  } else if (S.yawnAt != null && (now - S.yawnLast) / 1000 > CFG.yawnGapS) { S.yawnAt = null; S.yawnLatched = false; }   // brief dropouts don't reset a yawn
   S.yawns = S.yawns.filter(t => now - t < CFG.yawnWinS * 1000);
 
   S.headAt = nod ? (S.headAt ?? now) : null; S.awayAt = away ? (S.awayAt ?? now) : null;
@@ -210,10 +211,10 @@ function render(r, title, hint) {
   chip('qFps', 'Speed: ' + S.fps + ' fps', S.fps >= 10);
   $('viewbox').classList.toggle('good', !!q && q.size >= 0.18 && q.size <= 0.7);
   if (r.m) {
-    $('mEar').textContent = S.base.ear ? Math.round(clamp(S.e / S.base.ear, 0, 1.3) * 100) + '%' : r.m.ear.toFixed(2);
+    $('mEar').textContent = $('sun').checked ? 'Off (sunglasses)' : S.base.ear ? Math.round(clamp(S.e / S.base.ear, 0, 1.3) * 100) + '%' : r.m.ear.toFixed(2);
     $('mMar').textContent = S.mar.toFixed(2) + (S.yawnAt ? ' yawning' : '');
     $('mHead').textContent = r.pitchD == null ? '–' : Math.round(r.pitchD) + '° / ' + Math.round(r.yawD) + '°';
-    $('mPc').textContent = r.perclos == null ? '–' : Math.round(r.perclos * 100) + '%';
+    $('mPc').textContent = r.perclos == null || $('sun').checked ? '–' : Math.round(r.perclos * 100) + '%';
     $('mBlink').textContent = S.blinks.length;
   }
   $('mYawn').textContent = S.yawns.length; $('mLong').textContent = S.longest.toFixed(1) + ' s'; $('mAlarm').textContent = S.alerts;
@@ -287,6 +288,11 @@ setTheme(clockNight());
 $('go').addEventListener('click', () => S.running ? stop() : start());
 $('recal').addEventListener('click', () => { calibrate(); log('Recalibrating'); });
 $('clear').addEventListener('click', clearData);
+$('sun').addEventListener('change', () => {   // eyes hidden: ignore them, and let the tracker accept a less certain face
+  const on = $('sun').checked; S.isClosed = false; S.closedAt = null;
+  if (S.fm) S.fm.setOptions({ maxNumFaces: 1, refineLandmarks: true, minDetectionConfidence: on ? 0.4 : 0.6, minTrackingConfidence: on ? 0.4 : 0.6 });
+  if (S.running) log(on ? 'Sunglasses mode: tracking yawns and head only' : 'Sunglasses mode off: tracking eyes again');
+});
 $('drive').addEventListener('click', () => { const on = document.body.classList.toggle('drive'); $('drive').textContent = on ? 'Exit drive mode' : 'Drive mode'; });
 document.addEventListener('visibilitychange', () => { if (document.hidden && S.running) say('Paused', 'Monitoring only works while this screen stays open.'); else kick(); });
 window.addEventListener('pagehide', stop);
